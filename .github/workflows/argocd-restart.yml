@@ -1,0 +1,36 @@
+name: Template for Restart App Using ArgoCD
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+    secrets:
+      ARGO_PWD:
+        required: true
+
+jobs:
+  argocd-restart:
+    name: ArgoCD Restart App
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment == 'dev' && 'dev' || inputs.environment == 'qa' && 'test' || inputs.environment == 'prod' && 'prod' || inputs.environment == 'demo' && 'demo' }}
+    env:
+      ARGOCD_DOMAIN: ${{ vars.ARGOCD_DOMAIN }}
+      ARGO_PWD: ${{ secrets.ARGO_PWD }}
+      ENVIRONMENT: ${{ inputs.environment }}
+    steps:
+      - name: Setup ArgoCD
+        run: |
+          set -e
+          echo "installing argocd..."
+          curl -sSL -o argocd-linux-amd64 https://github.com/argoproj/argo-cd/releases/latest/download/argocd-linux-amd64
+          sudo install -m 555 argocd-linux-amd64 /usr/local/bin/argocd
+          rm argocd-linux-amd64
+          echo "argocd installed!!!"
+      - name: Restart App Using ArgoCD
+        run: |
+          set -e
+          argocd login $ARGOCD_DOMAIN --username builduser --password $ARGO_PWD --insecure 
+          argocd app list -l env=$ENVIRONMENT,app=revinci-platform --output name >> apps.txt --grpc-web
+          while read app; do argocd app actions run "$app" restart --kind Deployment --all --grpc-web; sleep 30; done < apps.txt
